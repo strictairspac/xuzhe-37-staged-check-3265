@@ -18,8 +18,22 @@ class Action(StrEnum):
     NEW_INPUT = "input.created"
     QUEUE = "run.queued"
     COMPLETE = "run.finished"
+    PALLET_INBOUND = "pallet.inbound"
+    REQUISITION = "requisition.issue"
+    BATCH_RECALL = "batch.recall"
 
 
 WRITERS = frozenset({Role.ADMIN, Role.OPERATOR})
 LEASE_MS = 60_000
 MAX_ATTEMPTS = 3
+
+
+class PalletStatus(StrEnum):
+    AVAILABLE = "available"
+    ALLOCATED = "allocated"
+    RECALLED = "recalled"
+
+
+class RequisitionStatus(StrEnum):
+    ALLOCATED = "allocated"
+    REJECTED = "rejected"

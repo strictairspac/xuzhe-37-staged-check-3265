@@ -10,6 +10,45 @@
 2. 新入账约束试写
 3. 历史修订与逐阶段验证
 4. 质量岗上线交接
+5. 烘房仓库发料与托盘台账（见下）
+
+## 烘房仓库发料规则
+
+仓库按试跑验合格的托盘烘后重量发料，所有写操作在单事务内完成，托盘行用 `FOR UPDATE` 锁定、托盘占用由唯一约束兜底：
+
+| 规则 | 实现 |
+|---|---|
+| 按合格烘后重量整盘发料 | `wh_pallets.dry_weight_g` 为入库唯一计量，整盘扣料 |
+| 同批称重重复入库不重复入账 | 自然键 `(batch_id, code)` 唯一，重跑编号进入 `duplicates` 跳过 |
+| 领料单可跨批，配齐才整单扣料 | 任一批次撤回/未知/缺料则整单 `rejected`，不写台账、托盘状态不变 |
+| 多单并发不超领，不争料照常办 | 批次托盘行锁 + `wh_allocations.pallet_id` 唯一约束，锁冲突自动重试 |
+| 质检撤回后未扣料单禁用该批 | 未扣托盘转 `recalled`；已扣托盘保留 `allocated` 并可溯源原单 |
+| 原单重试不重复扣料 | `client_token` 唯一，重复提交直接返回原领料结果（含被拒单） |
+
+### 仓库接口（写接口需 operator/admin）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/warehouse/inbound` | 按批入库托盘（试跑合格烘后重量），同批同编号重跑幂等 |
+| GET | `/api/warehouse/pallets` | 托盘清单，可按 `batch_id`、`status` 过滤 |
+| GET | `/api/warehouse/pallets/{id}` | 托盘详情；已扣料时返回原领料单来源 |
+| POST | `/api/warehouse/requisitions` | 提交领料单，携带 `client_token` 实现幂等重试 |
+| GET | `/api/warehouse/requisitions/{id}` | 查询领料结果（allocated/rejected 及失败原因） |
+| GET | `/api/warehouse/requisitions/by-token/{token}` | 按幂等键查回原领料结果 |
+| POST | `/api/warehouse/batches/{batch_id}/recall` | 质检撤回一批，已扣托盘保留来源 |
+
+领料单请求示例：
+
+```json
+{
+  "client_token": "line-A-20261201-001",
+  "note": "早班 A 线",
+  "lines": [
+    {"batch_id": "B-2026-11", "requested_g": 12000},
+    {"batch_id": "B-2026-12", "requested_g": 8000}
+  ]
+}
+```
 
 ## 核心机制
 
